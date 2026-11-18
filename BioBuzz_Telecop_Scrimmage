@@ -1,0 +1,172 @@
+package org.firstinspires.ftc.teamcode;
+
+import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
+import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
+import com.qualcomm.robotcore.hardware.DcMotor;
+import com.qualcomm.robotcore.hardware.DcMotorEx;
+import com.qualcomm.robotcore.hardware.DcMotorSimple;
+import com.qualcomm.robotcore.hardware.Servo;
+
+@TeleOp(name = "BiobuzzShooterTeleop")
+public class BiobuzzShooterTeleop extends LinearOpMode {
+
+    // ======================= SETTINGS =======================
+    // Shooter (ticks per second, read from the encoders)
+    static final double SHOOTER_VELOCITY = 1500;        // speed the shooter spins up to
+    static final double BLOCKER_OPEN_VELOCITY = 1200;   // both shooters must reach this before the blocker opens
+
+    // Blocker servo (SWYFT, 270 degree range)
+    static final double SERVO_RANGE_DEG = 180.0;
+    static final double BLOCKER_CLOSED_DEG = 135;
+    static final double BLOCKER_OPEN_DEG = 180;
+
+    // Intake
+    static final double INTAKE_POWER = 1.0;
+    static final double TRIGGER_DEADZONE = 0.05;
+    // ========================================================
+
+    private DcMotorEx frontLeft, frontRight, backLeft, backRight;
+    private DcMotorEx intake1, intake2;
+    private DcMotorEx shooter1, shooter2;
+    private Servo blocker;
+
+    private boolean blockerOpen = false;
+
+    @Override
+    public void runOpMode() {
+        initializeHardware();
+
+        telemetry.addLine("Ready");
+        telemetry.addLine("RB = shoot, RT = intake, LT = reverse intake");
+        telemetry.update();
+
+        waitForStart();
+
+        while (opModeIsActive()) {
+
+            // ---- Drive ----
+            double turn = -gamepad1.left_stick_y;  // left stick up/down
+            double drive = gamepad1.right_stick_x;  // left stick left/right
+            double strafe = gamepad1.left_stick_x;  // right stick left/right
+
+            // Squared inputs: finer control at low speeds, still full power at full stick
+            drive = square(drive);
+            strafe = square(strafe);
+            turn = square(turn);
+
+            double flPower = drive + strafe + turn;
+            double frPower = drive - strafe - turn;
+            double blPower = drive - strafe + turn;
+            double brPower = drive + strafe - turn;
+
+            double max = Math.max(1.0, Math.max(
+                    Math.max(Math.abs(flPower), Math.abs(frPower)),
+                    Math.max(Math.abs(blPower), Math.abs(brPower))));
+
+            frontLeft.setPower(flPower / max);
+            frontRight.setPower(frPower / max);
+            backLeft.setPower(blPower / max);
+            backRight.setPower(brPower / max);
+
+            // ---- Shooter velocity from the encoders ----
+            double shooter1Velo = Math.abs(shooter1.getVelocity());
+            double shooter2Velo = Math.abs(shooter2.getVelocity());
+
+            // ---- Shooter (right bumper) ----
+            if (gamepad1.right_bumper) {
+                shooter1.setVelocity(SHOOTER_VELOCITY);
+                shooter2.setVelocity(SHOOTER_VELOCITY);
+               
+
+                // Open the blocker once both shooters are up to speed.
+                // It stays open until right bumper is released.
+                if (shooter1Velo >= BLOCKER_OPEN_VELOCITY && shooter2Velo >= BLOCKER_OPEN_VELOCITY) {
+                    blockerOpen = true;
+                }
+
+                // Feed balls upward toward the shooter.
+                intake1.setPower(-INTAKE_POWER);
+                intake2.setPower(-INTAKE_POWER);
+            } else {
+                shooter1.setVelocity(0);
+                shooter2.setVelocity(0);
+                blockerOpen = false;
+
+                // ---- Intake (triggers) ----
+                if (gamepad1.right_trigger > TRIGGER_DEADZONE) {
+                    intake1.setPower(INTAKE_POWER);
+                    intake2.setPower(INTAKE_POWER);
+                } else if (gamepad1.left_trigger > TRIGGER_DEADZONE) {
+                    intake1.setPower(-INTAKE_POWER);
+                    intake2.setPower(-INTAKE_POWER);
+                } else {
+                    intake1.setPower(0);
+                    intake2.setPower(0);
+                }
+            }
+           
+            if (blockerOpen) {
+                blocker.setPosition(BLOCKER_OPEN_DEG);
+            } else {
+                blocker.setPosition(BLOCKER_CLOSED_DEG);
+            }
+
+            setBlocker(blockerOpen);
+
+            // ---- Telemetry ----
+            telemetry.addData("Shooter1 velocity", "%.0f", shooter1Velo);
+            telemetry.addData("Shooter2 velocity", "%.0f", shooter2Velo);
+            telemetry.addData("Target velocity", "%.0f", gamepad1.right_bumper ? SHOOTER_VELOCITY : 0);
+            telemetry.addData("Blocker opens at", "%.0f", BLOCKER_OPEN_VELOCITY);
+            telemetry.addData("Blocker", blockerOpen ? "OPEN" : "CLOSED");
+            telemetry.addData("Intake power", "%.2f", intake1.getPower());
+            telemetry.update();
+        }
+    }
+
+    private double square(double input) {
+        return input * Math.abs(input);
+    }
+
+    private void setBlocker(boolean open) {
+        double deg = open ? BLOCKER_OPEN_DEG : BLOCKER_CLOSED_DEG;
+        blocker.setPosition(deg / SERVO_RANGE_DEG);
+    }
+
+    private void initializeHardware() {
+        frontLeft = hardwareMap.get(DcMotorEx.class, "frontLeft");
+        frontRight = hardwareMap.get(DcMotorEx.class, "frontRight");
+        backLeft = hardwareMap.get(DcMotorEx.class, "backLeft");
+        backRight = hardwareMap.get(DcMotorEx.class, "backRight");
+        intake1 = hardwareMap.get(DcMotorEx.class, "intake1");
+        intake2 = hardwareMap.get(DcMotorEx.class, "intake2");
+        shooter1 = hardwareMap.get(DcMotorEx.class, "shooter1");
+        shooter2 = hardwareMap.get(DcMotorEx.class, "shooter2");
+        blocker = hardwareMap.get(Servo.class, "blocker");
+
+        frontLeft.setDirection(DcMotorSimple.Direction.FORWARD);
+        backLeft.setDirection(DcMotorSimple.Direction.FORWARD);
+        frontRight.setDirection(DcMotorSimple.Direction.FORWARD);
+        backRight.setDirection(DcMotorSimple.Direction.FORWARD);
+        intake1.setDirection(DcMotorSimple.Direction.REVERSE);
+        intake2.setDirection(DcMotorSimple.Direction.FORWARD);
+        shooter1.setDirection(DcMotorSimple.Direction.REVERSE);
+        shooter2.setDirection(DcMotorSimple.Direction.FORWARD);
+
+        frontLeft.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
+        frontRight.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
+        backLeft.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
+        backRight.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
+        shooter1.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.FLOAT);
+        shooter2.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.FLOAT);
+
+        frontLeft.setMode(DcMotor.RunMode.RUN_WITHOUT_ENCODER);
+        frontRight.setMode(DcMotor.RunMode.RUN_WITHOUT_ENCODER);
+        backLeft.setMode(DcMotor.RunMode.RUN_WITHOUT_ENCODER);
+        backRight.setMode(DcMotor.RunMode.RUN_WITHOUT_ENCODER);
+        shooter1.setMode(DcMotor.RunMode.RUN_USING_ENCODER);
+        shooter2.setMode(DcMotor.RunMode.RUN_USING_ENCODER);
+
+        setBlocker(false);
+    }
+}
