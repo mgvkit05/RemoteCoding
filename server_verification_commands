@@ -1,0 +1,129 @@
+# vUE server — verification commands
+
+For comparative testing of the original and modified configurations on the 1,500 UE lab server. Commands below are diagnostic; no configuration changes are included. Monitoring commands run until Ctrl+C unless otherwise specified. Run with appropriate privileges and avoid excessive monitoring on latency-sensitive CPUs.
+
+## 1. TuneD and boot configuration
+
+```bash
+tuned-adm active
+sudo tuned-adm verify
+cat /proc/cmdline
+cat /etc/tuned/vue/tuned.conf
+grep -n intel_pstate /usr/lib/tuned/cpu-partitioning/tuned.conf
+grep -n force_latency /usr/lib/tuned/latency-performance/tuned.conf
+```
+
+Review any IRQ affinity discrepancies reported by TuneD.
+
+## 2. Intel P-state and frequency governor
+
+```bash
+tr ' ' '\n' < /proc/cmdline | grep intel_pstate
+cat /sys/devices/system/cpu/intel_pstate/status
+cat /sys/devices/system/cpu/cpu4/cpufreq/scaling_driver
+cat /sys/devices/system/cpu/cpu4/cpufreq/scaling_governor
+lscpu | grep -i MHz
+sudo cpupower frequency-info
+```
+
+An empty boot-parameter result means no explicit Intel P-state argument; check the driver and status separately. Missing sysfs files may indicate that the driver is unavailable. CPU4 is the reference CPU on the tested server; adjust for other servers.
+
+## 3. Turbo Boost
+
+```bash
+cat /sys/devices/system/cpu/intel_pstate/no_turbo
+sudo cpupower frequency-info
+```
+
+`no_turbo`: 0 = permitted, 1 = disabled. The Intel P-state file may not exist when that driver is disabled. A permitted turbo state does not guarantee maximum frequency under load.
+
+## 4. CPU DMA latency and C-states
+
+```bash
+sudo od -An -td4 -N4 /dev/cpu_dma_latency
+sudo lsof /dev/cpu_dma_latency
+cpupower idle-info
+cat /sys/devices/system/cpu/cpu4/power/pm_qos_resume_latency_us
+```
+
+DMA latency is in microseconds. Recheck after starting vUE because another process may impose a stricter constraint. The tested server reported C1 = 1 us, C1E = 2 us and C6 = 190 us exit latency. These are reported state characteristics, not measured application wake-up times.
+
+## 5. CPU frequency, residency, power and temperature
+
+```bash
+sudo turbostat --quiet --interval 5
+```
+
+Focused view (column availability depends on turbostat version):
+
+```bash
+sudo turbostat --quiet --interval 5 --show CPU,Busy%,Bzy_MHz,TSC_MHz,C1%,C1E%,C6%,CoreTmp,PkgTmp,CoreThr,PkgWatt
+```
+
+Capture 60 seconds of observations (writes a local log):
+
+```bash
+sudo turbostat --quiet --interval 5 --num_iterations 12 2>&1 | tee vue_traffic_test.log
+```
+
+Hardware turbo ratio information (stop with Ctrl+C):
+
+```bash
+sudo turbostat --debug --interval 5
+```
+
+Use Bzy_MHz for measured frequency while busy; lscpu maximum frequency is a reported capability, not proof of sustained frequency. Idle Bzy_MHz reflects only brief busy intervals.
+
+## 6. CPU isolation, topology and interrupts
+
+```bash
+lscpu -e=CPU,CORE,SOCKET,NODE,ONLINE
+cat /sys/devices/system/cpu/isolated
+cat /sys/devices/system/cpu/nohz_full
+cat /proc/cmdline
+cat /proc/irq/default_smp_affinity
+cat /proc/interrupts
+```
+
+## 7. Thermal throttling and resource utilization
+
+```bash
+grep . /sys/devices/system/cpu/cpu*/thermal_throttle/*count
+mpstat -P ALL 5
+pidstat -t -u 5
+free -h
+vmstat 5
+numastat
+grep -i huge /proc/meminfo
+ip -s link
+```
+
+Compare thermal counter deltas before and after traffic. Some utilities or counters may not be installed or exposed.
+
+## 8. Timing reference
+
+```bash
+grep -m1 flags /proc/cpuinfo | grep -oE 'constant_tsc|nonstop_tsc'
+cat /sys/devices/system/clocksource/clocksource0/current_clocksource
+```
+
+A stable TSC does not establish which timing source the vUE application uses.
+
+## 9. Reference observations
+
+| Parameter | Original | Modified |
+|---|---|---|
+| TuneD profile | vue | vue-c6-test |
+| Intel P-state | Disabled | Passive |
+| Scaling driver | acpi-cpufreq | intel_cpufreq |
+| Governor | performance | performance |
+| Turbo Boost | Operational during tests | Operational during tests |
+| lscpu reported frequency | 2700 MHz | 3600 MHz |
+| Effective DMA latency | 1 us | 250 us |
+| CPU4 single-core synthetic load | 2700 MHz | 3600 MHz |
+| CPU4 idle C6 residency | 0% | ~99.99% |
+| Loaded CPU4 temperature | 83–84 C | 82–83 C |
+| Isolated CPUs | 4-31,36-63 | Unchanged |
+| Hugepages | 50 x 1 GiB | Unchanged |
+
+The 250 us configuration is experimental. The 3600 MHz measurement was obtained under single-core synthetic load, not 1,500 UE traffic. Validate application KPIs, timing, stability and developer requirements before permanent adoption. If 1 us is mandatory, obtain approval before relaxed-latency testing.
