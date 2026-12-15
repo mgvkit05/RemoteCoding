@@ -1,6 +1,5 @@
-# vUE server — verification commands
+# verification commands
 
-For comparative testing of the original and modified configurations on the 1,500 UE lab server. Commands below are diagnostic; no configuration changes are included. Monitoring commands run until Ctrl+C unless otherwise specified. Run with appropriate privileges and avoid excessive monitoring on latency-sensitive CPUs.
 
 ## 1. TuneD and boot configuration
 
@@ -8,7 +7,7 @@ For comparative testing of the original and modified configurations on the 1,500
 tuned-adm active
 sudo tuned-adm verify
 cat /proc/cmdline
-cat /etc/tuned/vue/tuned.conf
+cat /etc/tuned/XYZ_Profile/tuned.conf
 grep -n intel_pstate /usr/lib/tuned/cpu-partitioning/tuned.conf
 grep -n force_latency /usr/lib/tuned/latency-performance/tuned.conf
 ```
@@ -46,7 +45,7 @@ cpupower idle-info
 cat /sys/devices/system/cpu/cpu4/power/pm_qos_resume_latency_us
 ```
 
-DMA latency is in microseconds. Recheck after starting vUE because another process may impose a stricter constraint. The tested server reported C1 = 1 us, C1E = 2 us and C6 = 190 us exit latency. These are reported state characteristics, not measured application wake-up times.
+DMA latency is in microseconds. The tested server reported C1 = 1 us, C1E = 2 us and C6 = 190 us exit latency. These are reported state characteristics, not measured application wake-up times.
 
 ## 5. CPU frequency, residency, power and temperature
 
@@ -63,7 +62,7 @@ sudo turbostat --quiet --interval 5 --show CPU,Busy%,Bzy_MHz,TSC_MHz,C1%,C1E%,C6
 Capture 60 seconds of observations (writes a local log):
 
 ```bash
-sudo turbostat --quiet --interval 5 --num_iterations 12 2>&1 | tee vue_traffic_test.log
+sudo turbostat --quiet --interval 5 --num_iterations 12 2>&1 | tee traffic_test.log
 ```
 
 Hardware turbo ratio information (stop with Ctrl+C):
@@ -107,13 +106,13 @@ grep -m1 flags /proc/cpuinfo | grep -oE 'constant_tsc|nonstop_tsc'
 cat /sys/devices/system/clocksource/clocksource0/current_clocksource
 ```
 
-A stable TSC does not establish which timing source the vUE application uses.
+A stable TSC does not establish which timing source the application uses.
 
 ## 9. Reference observations
 
 | Parameter | Original | Modified |
 |---|---|---|
-| TuneD profile | vue | vue-c6-test |
+| TuneD profile | XYZ | XYZ-c6-test |
 | Intel P-state | Disabled | Passive |
 | Scaling driver | acpi-cpufreq | intel_cpufreq |
 | Governor | performance | performance |
@@ -126,4 +125,4 @@ A stable TSC does not establish which timing source the vUE application uses.
 | Isolated CPUs | 4-31,36-63 | Unchanged |
 | Hugepages | 50 x 1 GiB | Unchanged |
 
-The 250 us configuration is experimental. The 3600 MHz measurement was obtained under single-core synthetic load, not 1,500 UE traffic. Validate application KPIs, timing, stability and developer requirements before permanent adoption. If 1 us is mandatory, obtain approval before relaxed-latency testing.
+The 250 us configuration is experimental. The 3600 MHz measurement was obtained under single-core synthetic load. Validate application KPIs, timing, stability and developer requirements before permanent adoption. If 1 us is mandatory, obtain approval before relaxed-latency testing.
